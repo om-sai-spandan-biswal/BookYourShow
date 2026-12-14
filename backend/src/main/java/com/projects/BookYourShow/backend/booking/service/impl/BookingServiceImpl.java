@@ -15,7 +15,6 @@ import com.projects.BookYourShow.backend.shared.exceptions.ResourceNotFoundExcep
 import com.projects.BookYourShow.backend.show.entity.ShowSeat;
 import com.projects.BookYourShow.backend.show.enums.ShowSeatStatus;
 import com.projects.BookYourShow.backend.show.repository.ShowSeatRepository;
-import com.projects.BookYourShow.backend.show.service.ShowSeatService;
 import com.projects.BookYourShow.backend.user.entity.User;
 import com.projects.BookYourShow.backend.user.enums.UserRole;
 import jakarta.transaction.Transactional;
@@ -24,15 +23,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class BookingServiceImpl implements BookingService {
     private final BookingRepository bookingRepository;
     private final BookingMapper bookingMapper;
-    private final ShowSeatService showSeatService;
     private final ShowSeatRepository showSeatRepository;
     private final BookingSeatRepository bookingSeatRepository;
     private final AuthService authService;
@@ -40,7 +40,24 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public BookingResponse bookShow(BookingRequest bookingRequest) {
-        List<ShowSeat> showSeats = showSeatService.getShowSeats(bookingRequest.showSeatIds());
+        List<Long> requestedSeatIds = bookingRequest.showSeatIds();
+        if (requestedSeatIds == null || requestedSeatIds.isEmpty()
+                || requestedSeatIds.stream().anyMatch(java.util.Objects::isNull)) {
+            throw new ConflictException("At least one valid show seat ID is required");
+        }
+        List<Long> seatIds = requestedSeatIds.stream().distinct().sorted().toList();
+        if (seatIds.size() != requestedSeatIds.size()) {
+            throw new ConflictException("Duplicate show seat IDs are not allowed");
+        }
+
+        boolean allUnique = seatIds.stream().distinct().count() == seatIds.size();
+
+        if(!allUnique) throw new ConflictException("Some duplicate IDs are founded");
+
+        List<ShowSeat> showSeats = showSeatRepository.findAndLockAvailableShowSeats(seatIds);
+        if (showSeats.size() != seatIds.size()) {
+            throw new ConflictException("One or more seats do not exist or are not available");
+        }
         Long showId = showSeats.getFirst().getShow().getId();
 
         boolean sameShow = showSeats.stream()
@@ -59,6 +76,7 @@ public class BookingServiceImpl implements BookingService {
                 .showId(showId)
                 .totalAmount(totalAmount)
                 .status(BookingStatus.PENDING)
+                .expiryAt(LocalDateTime.now().plusMinutes(10))
                 .build() ;
 
         booking = bookingRepository.save(booking);
@@ -82,7 +100,7 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public void confirmBooking(Long bookingId) {
-        Booking booking = bookingRepository.findById(bookingId)
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found with ID " + bookingId));
 
         // Payment notifications may be delivered more than once.
@@ -93,21 +111,11 @@ public class BookingServiceImpl implements BookingService {
         if (booking.getStatus() != BookingStatus.PENDING) {
             throw new ConflictException("Only pending bookings can be confirmed");
         }
-
-        List<Long> seatIds = booking.getBookingSeats().stream()
-                .map(seat -> seat.getShowSeat().getId())
-                .distinct()
-                .sorted()
-                .toList();
-        if (seatIds.isEmpty()) {
-            throw new ConflictException("Booking seats must be locked before confirmation");
+        if (!booking.getExpiryAt().isAfter(LocalDateTime.now())) {
+            throw new ConflictException("Booking has expired");
         }
 
-        // Lock and validate in the database: another confirmation may have booked these seats.
-        List<ShowSeat> lockedSeats = showSeatRepository.findAndLockAvailableShowSeats(seatIds);
-        if (lockedSeats.size() != seatIds.size()) {
-            throw new ConflictException("One or more booking seats are no longer available for confirmation");
-        }
+        List<ShowSeat> lockedSeats = lockBookingSeats(booking);
 
         lockedSeats.forEach(seat -> seat.setStatus(ShowSeatStatus.BOOKED));
         booking.setStatus(BookingStatus.CONFIRMED);
@@ -119,7 +127,7 @@ public class BookingServiceImpl implements BookingService {
     @Override
     @Transactional
     public void cancelBooking(Long bookingId) {
-        Booking booking = bookingRepository.findById(bookingId)
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
                 .orElseThrow(() -> new ResourceNotFoundException("Booking not found with ID " + bookingId));
 
         User currentUser = authService.getCurrentUser();
@@ -138,14 +146,40 @@ public class BookingServiceImpl implements BookingService {
             throw new ConflictException("Only pending bookings can be cancelled");
         }
 
-        List<BookingSeat> bookingSeats = booking.getBookingSeats();
-        if (bookingSeats.stream()
-                .anyMatch(seat -> seat.getShowSeat().getStatus() != ShowSeatStatus.LOCKED)) {
-            throw new ConflictException("Booking seats must be locked before cancellation");
-        }
-
-        bookingSeats.forEach(seat -> seat.getShowSeat().setStatus(ShowSeatStatus.AVAILABLE));
+        List<ShowSeat> lockedSeats = lockBookingSeats(booking);
+        lockedSeats.forEach(seat -> seat.setStatus(ShowSeatStatus.AVAILABLE));
         booking.setStatus(BookingStatus.CANCELLED);
     }
 
+    @Override
+    @Transactional
+    public boolean cancelExpiredBooking(Long bookingId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId).orElse(null);
+        if (booking == null || booking.getStatus() != BookingStatus.PENDING
+                || booking.getExpiryAt().isAfter(LocalDateTime.now())) {
+            return false;
+        }
+        // Scheduler calls use the same booking-then-seats lock order as user actions.
+        List<ShowSeat> lockedSeats = lockBookingSeats(booking);
+        lockedSeats.forEach(seat -> seat.setStatus(ShowSeatStatus.AVAILABLE));
+        booking.setStatus(BookingStatus.CANCELLED);
+        return true;
+    }
+
+    private List<ShowSeat> lockBookingSeats(Booking booking) {
+        // Always lock the booking first, then its seats in ID order, for every state transition.
+        List<Long> seatIds = booking.getBookingSeats().stream()
+                .map(seat -> seat.getShowSeat().getId())
+                .distinct()
+                .sorted()
+                .toList();
+        if (seatIds.isEmpty()) {
+            throw new ConflictException("Booking must contain seats");
+        }
+        List<ShowSeat> lockedSeats = showSeatRepository.findAndLockLockedShowSeats(seatIds);
+        if (lockedSeats.size() != seatIds.size()) {
+            throw new ConflictException("One or more booking seats are no longer locked");
+        }
+        return lockedSeats;
+    }
 }

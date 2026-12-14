@@ -22,5 +22,9 @@ security:
     http-only: true
     same-site: Strict
 app:
-  front-end-url: http://localhost:3000
+  front-end-url: http://localhost:5173
   domain: localhost
+
+booking:
+  expiration:
+    enabled: false

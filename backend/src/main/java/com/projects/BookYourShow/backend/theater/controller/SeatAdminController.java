@@ -1,5 +1,6 @@
 package com.projects.BookYourShow.backend.theater.controller;
 
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.theater.dto.SeatRequest;
 import com.projects.BookYourShow.backend.theater.dto.SeatResponse;
 import com.projects.BookYourShow.backend.theater.service.SeatService;
@@ -16,7 +17,7 @@ public class SeatAdminController {
 
     @PutMapping("/{seatId}")
     public ResponseEntity<SeatResponse> updateSeat(
-            @PathVariable Long seatId,
+            @PathVariable @Positive Long seatId,
             @Valid @RequestBody SeatRequest seatRequest) {
 
         SeatResponse response = seatService.updateSeat(seatId, seatRequest);
@@ -25,7 +26,7 @@ public class SeatAdminController {
 
 //    @DeleteMapping("/{seatId}")
 //    public ResponseEntity<Void> deleteSeat(
-//            @PathVariable Long seatId) {
+//            @PathVariable @Positive Long seatId) {
 //
 //        seatService.deleteSeat(seatId);
 //        return ResponseEntity.noContent().build();

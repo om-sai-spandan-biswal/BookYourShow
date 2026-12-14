@@ -1,5 +1,6 @@
 package com.projects.BookYourShow.backend.theater.controller;
 
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.theater.dto.ScreenRequest;
 import com.projects.BookYourShow.backend.theater.dto.ScreenResponse;
 import com.projects.BookYourShow.backend.theater.dto.TheaterRequest;
@@ -36,7 +37,7 @@ public class TheaterAdminController {
 
     @PutMapping("/{theaterId}")
     public ResponseEntity<TheaterResponse> updateTheater(
-            @PathVariable Long theaterId,
+            @PathVariable @Positive Long theaterId,
             @Valid @RequestBody TheaterRequest theaterRequest)
     {
         TheaterResponse response = theaterService.updateTheater(theaterId, theaterRequest);
@@ -45,7 +46,7 @@ public class TheaterAdminController {
 
     @PatchMapping("/{theaterId}/activate")
     public ResponseEntity<Void> activateTheater(
-            @PathVariable Long theaterId)
+            @PathVariable @Positive Long theaterId)
     {
         theaterService.activateTheater(theaterId);
         return ResponseEntity.noContent().build();
@@ -53,7 +54,7 @@ public class TheaterAdminController {
 
     @DeleteMapping("/{theaterId}")
     public ResponseEntity<Void> deleteTheater(
-            @PathVariable Long theaterId)
+            @PathVariable @Positive Long theaterId)
     {
         theaterService.deleteTheater(theaterId);
         return ResponseEntity.noContent().build();
@@ -63,14 +64,14 @@ public class TheaterAdminController {
 
     @GetMapping("/{theaterId}/screens")
     public ResponseEntity<List<ScreenResponse>> getAllScreensOfTheater(
-            @PathVariable Long theaterId)
+            @PathVariable @Positive Long theaterId)
     {
         return ResponseEntity.ok(screenService.getAllScreensOfTheater(theaterId));
     }
 
     @PostMapping("/{theaterId}/screens")
     public ResponseEntity<ScreenResponse> createScreen(
-            @PathVariable Long theaterId,
+            @PathVariable @Positive Long theaterId,
             @Valid @RequestBody ScreenRequest request)
     {
         ScreenResponse response = screenService.createScreen(theaterId, request);

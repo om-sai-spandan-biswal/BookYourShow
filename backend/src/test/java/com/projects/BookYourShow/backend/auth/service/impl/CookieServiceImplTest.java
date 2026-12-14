@@ -18,9 +18,14 @@ class CookieServiceImplTest {
             assertTrue(cookie.contains(attribute),cookie);
         }
     }
-    @Test void clearReplacesCookieValue() {
+    @Test void clearExpiresCookieAndPreservesSecurityAttributes() {
         var response = new MockHttpServletResponse(); service.clearResponseCookie(response);
-        assertTrue(response.getHeader("Set-Cookie").startsWith("refresh=;"));
+        String cookie = response.getHeader("Set-Cookie");
+        assertNotNull(cookie);
+        assertTrue(cookie.startsWith("refresh=;"));
+        for (String attribute : new String[]{"Secure", "HttpOnly", "SameSite=Strict", "Path=/", "Domain=example.com", "Max-Age=0", "Expires=Thu, 1 Jan 1970"}) {
+            assertTrue(cookie.contains(attribute), cookie);
+        }
     }
     @Test void addsCachePreventionHeaders() {
         var response = new MockHttpServletResponse(); service.addNoStoreHeaders(response);

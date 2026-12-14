@@ -13,6 +13,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_refresh_token_jti", columnNames = "jti"))
 public class RefreshToken {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -27,7 +28,7 @@ public class RefreshToken {
 
     @Column(nullable = false,updatable = false)
     private Instant createdAt;
-    @Column(nullable = false,updatable = false)
+    @Column(nullable = false)
     private Instant expiredAt;
 
     @Column(nullable = false)

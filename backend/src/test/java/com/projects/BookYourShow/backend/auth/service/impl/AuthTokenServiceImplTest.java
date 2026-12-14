@@ -44,7 +44,7 @@ class AuthTokenServiceImplTest {
         when(jwt.isRefreshToken("refresh-token")).thenReturn(true);
         when(jwt.getJtiFromToken("refresh-token")).thenReturn("old");
         when(jwt.extractUsername("refresh-token")).thenReturn(user.getEmail());
-        when(tokens.findByJti("old")).thenReturn(Optional.of(token));
+        when(tokens.findByJtiForUpdate("old")).thenReturn(Optional.of(token));
     }
     @Test void loginAuthenticatesAndPersistsRefreshToken() {
         var details = new SecurityUserDetails(user); when(users.loadUserByUsername(user.getEmail())).thenReturn(details);
@@ -82,6 +82,13 @@ class AuthTokenServiceImplTest {
         stored.setExpiredAt(Instant.now().plusSeconds(600)); when(jwt.extractUsername("refresh-token")).thenReturn("other@example.com");
         assertThrows(BadCredentialsException.class, () -> service.refreshToken(request(),response)); verify(tokens,never()).save(any());
     }
+    @Test void refreshRejectsDisabledUserBeforeRevokingOrCreatingTokens() {
+        var stored = stored(); recognizes(stored); user.setEnabled(false);
+        when(users.loadUserByUsername(user.getEmail())).thenReturn(new SecurityUserDetails(user));
+        assertThrows(DisabledException.class, () -> service.refreshToken(request(), response));
+        assertFalse(stored.getRevoked()); assertNull(stored.getReplacedByJti());
+        verify(tokens, never()).save(any());
+    }
     @Test void refreshRotatesTokenAndRevokesPreviousToken() {
         var stored = stored(); recognizes(stored); var details = new SecurityUserDetails(user);
         when(users.loadUserByUsername(user.getEmail())).thenReturn(details); when(jwt.refreshTokenExpiration()).thenReturn(3600L);
@@ -92,7 +99,7 @@ class AuthTokenServiceImplTest {
     }
     @Test void logoutRevokesRecognizedRefreshToken() {
         var stored = stored(); when(jwt.isRefreshToken("refresh-token")).thenReturn(true);
-        when(jwt.getJtiFromToken("refresh-token")).thenReturn("old"); when(tokens.findByJti("old")).thenReturn(Optional.of(stored));
+        when(jwt.getJtiFromToken("refresh-token")).thenReturn("old"); when(tokens.findByJtiForUpdate("old")).thenReturn(Optional.of(stored));
         service.logout(request(),response); assertTrue(stored.getRevoked()); assertFalse(stored.getExpiredAt().isAfter(Instant.now())); verify(tokens).save(stored);
     }
     @Test void logoutWithoutTokenOrWithInvalidTokenDoesNothing() {

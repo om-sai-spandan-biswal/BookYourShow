@@ -1,5 +1,6 @@
 package com.projects.BookYourShow.backend.theater.controller;
 
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.theater.dto.ScreenRequest;
 import com.projects.BookYourShow.backend.theater.dto.ScreenResponse;
 import com.projects.BookYourShow.backend.theater.dto.SeatRequest;
@@ -24,7 +25,7 @@ public class ScreenAdminController {
 
     @PutMapping("/{screenId}")
     public ResponseEntity<ScreenResponse> updateScreen(
-            @PathVariable Long screenId,
+            @PathVariable @Positive Long screenId,
             @Valid @RequestBody ScreenRequest request)
     {
         ScreenResponse response = screenService.updateScreen(screenId, request);
@@ -33,7 +34,7 @@ public class ScreenAdminController {
 
     @DeleteMapping("/{screenId}")
     public ResponseEntity<Void> deleteScreen(
-            @PathVariable Long screenId)
+            @PathVariable @Positive Long screenId)
     {
         screenService.deleteScreen(screenId);
         return ResponseEntity.noContent().build();
@@ -43,14 +44,14 @@ public class ScreenAdminController {
 
     @GetMapping("/{screenId}/seats")
     public ResponseEntity<List<SeatResponse>> getAllSeatsOfScreen(
-            @PathVariable Long screenId)
+            @PathVariable @Positive Long screenId)
     {
         return ResponseEntity.ok(seatService.findSeatsOdScreen(screenId));
     }
 
     @PostMapping("/{screenId}/seats")
     public ResponseEntity<SeatResponse> createSeat(
-            @PathVariable Long screenId,
+            @PathVariable @Positive Long screenId,
             @Valid @RequestBody SeatRequest seatRequest) {
 
         SeatResponse response = seatService.createSeat(screenId, seatRequest);
@@ -59,8 +60,8 @@ public class ScreenAdminController {
 
     @PostMapping("/{screenId}/seats/bulk")
     public ResponseEntity<List<SeatResponse>> createSeatsInBulk(
-            @PathVariable Long screenId,
-            @Valid @RequestBody List<SeatRequest> seatRequests) {
+            @PathVariable @Positive Long screenId,
+            @NotEmpty @RequestBody List<@NotNull @Valid SeatRequest> seatRequests) {
 
         List<SeatResponse> response =
                 seatService.createSeatsInBulk(screenId, seatRequests);

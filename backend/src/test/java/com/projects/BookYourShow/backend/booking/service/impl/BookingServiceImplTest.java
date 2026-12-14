@@ -4,7 +4,6 @@ import com.projects.BookYourShow.backend.auth.service.AuthService;
 import com.projects.BookYourShow.backend.booking.entity.Booking;
 import com.projects.BookYourShow.backend.booking.dto.BookingRequest;
 import com.projects.BookYourShow.backend.booking.repository.BookingSeatRepository;
-import com.projects.BookYourShow.backend.show.service.ShowSeatService;
 import com.projects.BookYourShow.backend.show.entity.Show;
 import com.projects.BookYourShow.backend.booking.entity.BookingSeat;
 import com.projects.BookYourShow.backend.booking.enums.BookingStatus;
@@ -44,8 +43,6 @@ class BookingServiceImplTest {
     @Mock
     private ShowSeatRepository showSeatRepository;
     @Mock
-    private ShowSeatService showSeatService;
-    @Mock
     private BookingSeatRepository bookingSeatRepository;
     @InjectMocks
     private BookingServiceImpl bookingService;
@@ -58,7 +55,7 @@ class BookingServiceImplTest {
         first.setPrice(new BigDecimal("200.00")); second.setPrice(new BigDecimal("250.00"));
         List<Long> ids = List.of(first.getId(), second.getId());
         User user = new User();
-        when(showSeatService.getShowSeats(ids)).thenReturn(List.of(first, second));
+        when(showSeatRepository.findAndLockAvailableShowSeats(ids)).thenReturn(List.of(first, second));
         when(authService.getCurrentUser()).thenReturn(user);
         when(bookingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -82,7 +79,7 @@ class BookingServiceImplTest {
         ShowSeat first = seat(ShowSeatStatus.AVAILABLE), second = seat(ShowSeatStatus.AVAILABLE);
         first.setShow(Show.builder().id(1L).build()); second.setShow(Show.builder().id(2L).build());
         List<Long> ids = List.of(first.getId(), second.getId());
-        when(showSeatService.getShowSeats(ids)).thenReturn(List.of(first, second));
+        when(showSeatRepository.findAndLockAvailableShowSeats(ids)).thenReturn(List.of(first, second));
 
         assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(ids)));
 
@@ -94,13 +91,32 @@ class BookingServiceImplTest {
     void rejectsUnavailableSeatDuringBookingCreation() {
         ShowSeat seat = seat(ShowSeatStatus.BOOKED);
         seat.setShow(Show.builder().id(1L).build()); seat.setPrice(BigDecimal.TEN);
-        when(showSeatService.getShowSeats(List.of(seat.getId()))).thenReturn(List.of(seat));
-        when(bookingRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(showSeatRepository.findAndLockAvailableShowSeats(List.of(seat.getId()))).thenReturn(List.of());
 
         assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(List.of(seat.getId()))));
 
         assertEquals(ShowSeatStatus.BOOKED, seat.getStatus());
-        verifyNoInteractions(bookingSeatRepository, bookingMapper);
+        verifyNoInteractions(bookingRepository, bookingSeatRepository, bookingMapper);
+    }
+
+    @Test
+    void rejectsEmptyNullAndDuplicateSeatIdsBeforeQuerying() {
+        assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(List.of())));
+        assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(null)));
+        assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(java.util.Arrays.asList(1L, null))));
+        assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(List.of(1L, 1L))));
+        verifyNoInteractions(showSeatRepository, bookingRepository, bookingSeatRepository, authService);
+    }
+
+    @Test
+    void rejectsPartialSeatAvailabilityBeforeSavingOrLockingAnySeatStatus() {
+        ShowSeat available = seat(ShowSeatStatus.AVAILABLE);
+        when(showSeatRepository.findAndLockAvailableShowSeats(List.of(1L, 2L))).thenReturn(List.of(available));
+
+        assertThrows(ConflictException.class, () -> bookingService.bookShow(new BookingRequest(List.of(2L, 1L))));
+
+        assertEquals(ShowSeatStatus.AVAILABLE, available.getStatus());
+        verifyNoInteractions(bookingRepository, bookingSeatRepository, bookingMapper, authService);
     }
 
     @Test
@@ -108,7 +124,7 @@ class BookingServiceImplTest {
         ShowSeat first = seat(ShowSeatStatus.LOCKED);
         ShowSeat second = seat(ShowSeatStatus.LOCKED);
         Booking booking = booking(BookingStatus.PENDING, first, second);
-        when(showSeatRepository.findAndLockAvailableShowSeats(List.of(first.getId(), second.getId())))
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(first.getId(), second.getId())))
                 .thenReturn(List.of(first, second));
 
         bookingService.confirmBooking(1L);
@@ -131,7 +147,7 @@ class BookingServiceImplTest {
 
     @Test
     void rejectsMissingBooking() {
-        when(bookingRepository.findById(1L)).thenReturn(Optional.empty());
+        when(bookingRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> bookingService.confirmBooking(1L));
         verifyNoInteractions(bookingMapper);
@@ -154,7 +170,7 @@ class BookingServiceImplTest {
         ShowSeat locked = seat(ShowSeatStatus.LOCKED);
         ShowSeat available = seat(ShowSeatStatus.AVAILABLE);
         Booking booking = booking(BookingStatus.PENDING, locked, available);
-        when(showSeatRepository.findAndLockAvailableShowSeats(List.of(locked.getId(), available.getId())))
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(locked.getId(), available.getId())))
                 .thenReturn(List.of(locked));
 
         assertThrows(ConflictException.class, () -> bookingService.confirmBooking(1L));
@@ -169,7 +185,7 @@ class BookingServiceImplTest {
     void rejectsSeatsAlreadyClaimedByAnotherConfirmation() {
         ShowSeat seat = seat(ShowSeatStatus.LOCKED);
         Booking booking = booking(BookingStatus.PENDING, seat);
-        when(showSeatRepository.findAndLockAvailableShowSeats(List.of(seat.getId())))
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(seat.getId())))
                 .thenReturn(List.of());
 
         assertThrows(ConflictException.class, () -> bookingService.confirmBooking(1L));
@@ -195,6 +211,8 @@ class BookingServiceImplTest {
         ShowSeat second = seat(ShowSeatStatus.LOCKED);
         Booking booking = booking(BookingStatus.PENDING, first, second);
         authenticateOwner(booking);
+
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(first.getId(), second.getId()))).thenReturn(List.of(first, second));
 
         bookingService.cancelBooking(1L);
 
@@ -229,7 +247,7 @@ class BookingServiceImplTest {
 
     @Test
     void cancellationRejectsMissingBooking() {
-        when(bookingRepository.findById(1L)).thenReturn(Optional.empty());
+        when(bookingRepository.findByIdForUpdate(1L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> bookingService.cancelBooking(1L));
     }
@@ -240,6 +258,8 @@ class BookingServiceImplTest {
         ShowSeat booked = seat(ShowSeatStatus.BOOKED);
         Booking booking = booking(BookingStatus.PENDING, locked, booked);
         authenticateOwner(booking);
+
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(locked.getId(), booked.getId()))).thenReturn(List.of(locked));
 
         assertThrows(ConflictException.class, () -> bookingService.cancelBooking(1L));
 
@@ -273,10 +293,53 @@ class BookingServiceImplTest {
         admin.setRoles(Set.of(new Role(UserRole.ADMIN)));
         when(authService.getCurrentUser()).thenReturn(admin);
 
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(seat.getId()))).thenReturn(List.of(seat));
+
         bookingService.cancelBooking(1L);
 
         assertEquals(BookingStatus.CANCELLED, booking.getStatus());
         assertEquals(ShowSeatStatus.AVAILABLE, seat.getStatus());
+    }
+
+    @Test
+    void expiresPendingBookingAndReleasesSeatsWithoutUserAuthentication() {
+        ShowSeat seat = seat(ShowSeatStatus.LOCKED);
+        Booking booking = booking(BookingStatus.PENDING, seat);
+        booking.setExpiryAt(java.time.LocalDateTime.now().minusMinutes(1));
+        when(showSeatRepository.findAndLockLockedShowSeats(List.of(seat.getId()))).thenReturn(List.of(seat));
+
+        assertTrue(bookingService.cancelExpiredBooking(1L));
+
+        assertEquals(BookingStatus.CANCELLED, booking.getStatus());
+        assertEquals(ShowSeatStatus.AVAILABLE, seat.getStatus());
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void expirationSkipsMissingBookings() {
+        assertFalse(bookingService.cancelExpiredBooking(1L));
+        verifyNoInteractions(showSeatRepository, authService);
+    }
+
+    @Test
+    void expirationSkipsFutureConfirmedAndCancelledBookings() {
+        Booking booking = booking(BookingStatus.PENDING, seat(ShowSeatStatus.LOCKED));
+        assertFalse(bookingService.cancelExpiredBooking(1L));
+        booking.setExpiryAt(java.time.LocalDateTime.now().minusMinutes(1));
+        booking.setStatus(BookingStatus.CONFIRMED);
+        assertFalse(bookingService.cancelExpiredBooking(1L));
+        booking.setStatus(BookingStatus.CANCELLED);
+        assertFalse(bookingService.cancelExpiredBooking(1L));
+        verifyNoInteractions(showSeatRepository, authService);
+    }
+
+    @Test
+    void expiredBookingCannotBeConfirmedBeforeSchedulerRuns() {
+        Booking booking = booking(BookingStatus.PENDING, seat(ShowSeatStatus.LOCKED));
+        booking.setExpiryAt(java.time.LocalDateTime.now().minusMinutes(1));
+        assertThrows(ConflictException.class, () -> bookingService.confirmBooking(1L));
+        assertEquals(BookingStatus.PENDING, booking.getStatus());
+        verifyNoInteractions(showSeatRepository, bookingMapper);
     }
 
     private void authenticateOwner(Booking booking) {
@@ -290,11 +353,12 @@ class BookingServiceImplTest {
         Booking booking = Booking.builder()
                 .id(1L)
                 .status(status)
+                .expiryAt(java.time.LocalDateTime.now().plusMinutes(10))
                 .bookingSeats(List.of(seats).stream()
                         .map(seat -> BookingSeat.builder().showSeat(seat).build())
                         .toList())
                 .build();
-        when(bookingRepository.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookingRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(booking));
         return booking;
     }
 

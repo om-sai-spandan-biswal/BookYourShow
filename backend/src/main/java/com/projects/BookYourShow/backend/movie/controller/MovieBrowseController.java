@@ -1,5 +1,6 @@
 package com.projects.BookYourShow.backend.movie.controller;
 
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.movie.dto.MovieResponse;
 import com.projects.BookYourShow.backend.movie.dto.MovieShowsResponse;
 import com.projects.BookYourShow.backend.movie.service.MovieService;
@@ -21,8 +22,8 @@ public class MovieBrowseController {
 
     @GetMapping
     public ResponseEntity<MovieResponse> getMoviesByTitleAndCity(
-            @RequestParam(name = "city") String city,
-            @RequestParam(name = "title", required = false) String title
+            @RequestParam(name = "city") @NotBlank @Size(max = 255) String city,
+            @RequestParam(name = "title") @NotBlank @Size(max = 255) String title
     ) {
         MovieResponse movie = showService.searchMovieByTitleAndCity(title, city) ;
         return ResponseEntity.ok(movie);
@@ -30,8 +31,8 @@ public class MovieBrowseController {
 
     @GetMapping("/all")
     public ResponseEntity<Page<MovieResponse>> getMovieByCity(
-            @RequestParam(name = "city") String city,
-            @RequestParam(defaultValue = "0",required = false) Integer number
+            @RequestParam(name = "city") @NotBlank @Size(max = 255) String city,
+            @RequestParam(name = "number", defaultValue = "0") @PositiveOrZero Integer number
     ) {
         Page<MovieResponse> movies = showService.searchMovieByCity(city,number) ;
         return ResponseEntity.ok(movies);
@@ -39,15 +40,15 @@ public class MovieBrowseController {
 
     @GetMapping(path = "/{movieId}")
     public ResponseEntity<MovieResponse> getMovieById(
-            @PathVariable Long movieId
+            @PathVariable @Positive Long movieId
     ) {
         return ResponseEntity.ok(movieService.findMovie(movieId)) ;
     }
 
     @GetMapping(path = "/{movieId}/shows")
     public ResponseEntity<MovieShowsResponse> getShowsByMovieId(
-            @PathVariable Long movieId,
-            @RequestParam(name = "city") String city,
+            @PathVariable @Positive Long movieId,
+            @RequestParam(name = "city") @NotBlank @Size(max = 255) String city,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
          MovieShowsResponse response = showService.findShows(movieId, city, date);

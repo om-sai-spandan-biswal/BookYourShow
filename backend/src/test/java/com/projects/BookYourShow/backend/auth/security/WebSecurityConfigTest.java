@@ -1,6 +1,8 @@
 package com.projects.BookYourShow.backend.auth.security;
 
 import com.projects.BookYourShow.backend.auth.service.JwtService;
+import com.projects.BookYourShow.backend.shared.config.CorsConfig;
+import com.projects.BookYourShow.backend.shared.properties.AppProperties;
 import com.projects.BookYourShow.backend.user.entity.User;
 import com.projects.BookYourShow.backend.user.entity.Role;
 import com.projects.BookYourShow.backend.user.enums.UserRole;
@@ -26,7 +28,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class WebSecurityConfigTest {
     private AnnotationConfigWebApplicationContext context;
@@ -121,11 +123,41 @@ class WebSecurityConfigTest {
                 .andExpect(status().isUnauthorized());
     }
 
+    @Test
+    void vitePreflightAllowsCredentialsAndRequestedHeaders() throws Exception {
+        for (String path : new String[]{"/auth/login", "/book", "/admin/shows"}) {
+            mvc.perform(options("/api/v1" + path).contextPath("/api/v1")
+                            .header("Origin", "http://localhost:5173")
+                            .header("Access-Control-Request-Method", "POST")
+                            .header("Access-Control-Request-Headers", "authorization, content-type"))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                    .andExpect(header().string("Access-Control-Allow-Methods", org.hamcrest.Matchers.containsString("POST")))
+                    .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("authorization")))
+                    .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString("content-type")));
+        }
+    }
+
+    @Test
+    void preflightRejectsUnconfiguredOrigins() throws Exception {
+        mvc.perform(options("/auth/login")
+                        .header("Origin", "http://localhost:3000")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
+    }
+
     @Configuration
     @EnableWebMvc
-    @Import({WebSecurityConfig.class, JwtAuthFilter.class,
+    @Import({WebSecurityConfig.class, JwtAuthFilter.class, CorsConfig.class,
             JwtAuthenticationEntryPoint.class, JwtAccessDeniedHandler.class, ProbeController.class})
     static class TestConfig {
+        @Bean
+        AppProperties appProperties() {
+            return new AppProperties("http://localhost:5173", "localhost");
+        }
+
         @Bean
         JwtService jwtService() {
             return mock(JwtService.class);

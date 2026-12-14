@@ -1,5 +1,6 @@
 package com.projects.BookYourShow.backend.show.controller;
 
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.show.dto.ShowSeatResponse;
 import com.projects.BookYourShow.backend.show.service.ShowSeatService;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,7 @@ public class ShowController {
     private final ShowSeatService showSeatService;
 
     @GetMapping(path = "/{showId}")
-    public ResponseEntity<List<ShowSeatResponse>> getShowSeats(@PathVariable Long showId) {
+    public ResponseEntity<List<ShowSeatResponse>> getShowSeats(@PathVariable @Positive Long showId) {
         List<ShowSeatResponse> showSeats = showSeatService.getShowSeatsOfShow(showId);
         return ResponseEntity.ok(showSeats);
     }

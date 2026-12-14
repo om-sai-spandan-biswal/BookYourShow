@@ -1,5 +1,7 @@
 package com.projects.BookYourShow.backend.movie.controller;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import com.projects.BookYourShow.backend.movie.dto.MovieRequest;
 import com.projects.BookYourShow.backend.movie.dto.MovieResponse;
 import com.projects.BookYourShow.backend.movie.service.MovieService;
@@ -24,14 +26,14 @@ public class MovieAdminController {
 
     @GetMapping("/{movieId}")
     public ResponseEntity<MovieResponse> findMovie(
-            @PathVariable Long movieId)
+            @PathVariable @Positive Long movieId)
     {
         return ResponseEntity.ok(movieService.findMovie(movieId));
     }
 
     @PostMapping
     public ResponseEntity<MovieResponse> createMovie(
-            @RequestBody MovieRequest movieRequest)
+            @Valid @RequestBody MovieRequest movieRequest)
     {
         MovieResponse response = movieService.createMovie(movieRequest);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
@@ -39,15 +41,15 @@ public class MovieAdminController {
 
     @PutMapping("/{movieId}")
     public ResponseEntity<MovieResponse> updateMovie(
-            @PathVariable Long movieId,
-            @RequestBody MovieRequest movieRequest)
+            @PathVariable @Positive Long movieId,
+            @Valid @RequestBody MovieRequest movieRequest)
     {
         return ResponseEntity.ok(movieService.updateMovie(movieId, movieRequest));
     }
 
     @DeleteMapping("/{movieId}")
     public ResponseEntity<Void> deleteMovie(
-            @PathVariable Long movieId)
+            @PathVariable @Positive Long movieId)
     {
         movieService.deleteMovie(movieId);
         return ResponseEntity.noContent().build();

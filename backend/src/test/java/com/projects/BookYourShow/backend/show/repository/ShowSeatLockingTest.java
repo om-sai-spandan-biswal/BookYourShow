@@ -24,27 +24,37 @@ class ShowSeatLockingTest extends RepositoryTestSupport {
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void competingTransactionWaitsAndCannotBookSeatAfterFirstTransactionCommits() throws Exception {
+        verifyCompetingTransactions(ShowSeatStatus.LOCKED, ShowSeatStatus.BOOKED);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void competingBookingCannotReserveSeatAfterFirstBookingLocksIt() throws Exception {
+        verifyCompetingTransactions(ShowSeatStatus.AVAILABLE, ShowSeatStatus.LOCKED);
+    }
+
+    private void verifyCompetingTransactions(ShowSeatStatus initialStatus, ShowSeatStatus finalStatus) throws Exception {
         var transaction = new TransactionTemplate(transactionManager);
         Long id = transaction.execute(status -> {
             var show = show(movie("Film"), screen(theater("Pune")), date, 10);
-            return showSeat(show, 1, ShowSeatStatus.LOCKED).getId();
+            return showSeat(show, 1, initialStatus).getId();
         });
         var firstHasLock = new CountDownLatch(1);
         var releaseFirst = new CountDownLatch(1);
         var secondStarted = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             Future<?> first = executor.submit(() -> transaction.executeWithoutResult(status -> {
-                var seats = repository.findAndLockAvailableShowSeats(List.of(id));
+                var seats = findAndLock(id, initialStatus);
                 assertEquals(1, seats.size());
                 firstHasLock.countDown();
                 await(releaseFirst);
-                seats.getFirst().setStatus(ShowSeatStatus.BOOKED);
+                seats.getFirst().setStatus(finalStatus);
             }));
             try {
                 assertTrue(firstHasLock.await(5, TimeUnit.SECONDS), "First transaction must acquire the seat lock");
                 Future<Integer> second = executor.submit(() -> transaction.execute(status -> {
                     secondStarted.countDown();
-                    return repository.findAndLockAvailableShowSeats(List.of(id)).size();
+                    return findAndLock(id, initialStatus).size();
                 }));
                 assertTrue(secondStarted.await(5, TimeUnit.SECONDS));
                 assertThrows(TimeoutException.class, () -> second.get(300, TimeUnit.MILLISECONDS),
@@ -52,11 +62,17 @@ class ShowSeatLockingTest extends RepositoryTestSupport {
                 releaseFirst.countDown();
                 first.get(5, TimeUnit.SECONDS);
                 assertEquals(0, second.get(5, TimeUnit.SECONDS));
-                assertEquals(ShowSeatStatus.BOOKED, transaction.execute(status -> repository.findById(id).orElseThrow().getStatus()));
+                assertEquals(finalStatus, transaction.execute(status -> repository.findById(id).orElseThrow().getStatus()));
             } finally {
                 releaseFirst.countDown();
             }
         }
+    }
+
+    private List<com.projects.BookYourShow.backend.show.entity.ShowSeat> findAndLock(Long id, ShowSeatStatus status) {
+        return status == ShowSeatStatus.AVAILABLE
+                ? repository.findAndLockAvailableShowSeats(List.of(id))
+                : repository.findAndLockLockedShowSeats(List.of(id));
     }
 
     private static void await(CountDownLatch latch) {

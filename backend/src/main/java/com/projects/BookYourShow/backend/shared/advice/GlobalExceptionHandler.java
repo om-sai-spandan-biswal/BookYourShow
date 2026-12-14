@@ -8,9 +8,44 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiResponse<?>> handleBodyValidation(MethodArgumentNotValidException exception) {
+        return exceptionResponse(ApiException.builder()
+                .message("Request validation failed").status(HttpStatus.BAD_REQUEST)
+                .subErrors(exception.getBindingResult().getAllErrors().stream()
+                        .map(error -> (error instanceof FieldError field ? field.getField() + ": " : "")
+                                + error.getDefaultMessage())
+                        .toList()).build());
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiResponse<?>> handleParameterValidation(HandlerMethodValidationException exception) {
+        HttpStatus status = exception.isForReturnValue() ? HttpStatus.INTERNAL_SERVER_ERROR : HttpStatus.BAD_REQUEST;
+        return exceptionResponse(ApiException.builder()
+                .message("Request validation failed").status(status)
+                .subErrors(exception.getParameterValidationResults().stream()
+                        .flatMap(result -> result.getResolvableErrors().stream()
+                                .map(error -> result.getMethodParameter().getParameterName() + ": " + error.getDefaultMessage()))
+                        .toList()).build());
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            ServletRequestBindingException.class})
+    public ResponseEntity<ApiResponse<?>> handleMalformedRequest(Exception exception) {
+        return exceptionResponse(ApiException.builder()
+                .message("Request body or parameters are missing or malformed")
+                .status(HttpStatus.BAD_REQUEST).build());
+    }
 
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiResponse<?>> handleAuthenticationException(AuthenticationException exception) {

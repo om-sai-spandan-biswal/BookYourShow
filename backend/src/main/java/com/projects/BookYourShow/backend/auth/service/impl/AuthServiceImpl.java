@@ -18,6 +18,7 @@ import com.projects.BookYourShow.backend.user.service.UserService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -62,6 +63,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public AuthTokens login(LoginRequest loginRequest) {
         Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginRequest.email(), loginRequest.rawPassword())) ;
@@ -91,6 +93,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public AuthTokens refreshToken(HttpServletRequest request, HttpServletResponse response) {
 
         //Getting refresh token
@@ -102,33 +105,37 @@ public class AuthServiceImpl implements AuthService {
 
         String jti = jwtService.getJtiFromToken(refreshToken);
         String username = jwtService.extractUsername(refreshToken) ;
-        RefreshToken storedRefreshToken = refreshTokenRepository.findByJti(jti).orElseThrow(() -> new BadCredentialsException("Refresh token not recognized")) ;
+        // Keep this row locked until revocation and replacement commit together.
+        RefreshToken storedRefreshToken = refreshTokenRepository.findByJtiForUpdate(jti)
+                .orElseThrow(() -> new BadCredentialsException("Refresh token not recognized"));
 
+        Instant now = Instant.now();
         if(storedRefreshToken.getRevoked()) throw new BadCredentialsException("Refresh token is revoked") ;
-        if(storedRefreshToken.getExpiredAt().isBefore(Instant.now())) throw new BadCredentialsException("Refresh token is expired") ;
+        if(!storedRefreshToken.getExpiredAt().isAfter(now)) throw new BadCredentialsException("Refresh token is expired") ;
         if(!storedRefreshToken.getUser().getEmail().equals(username)) throw new BadCredentialsException("Refresh token dose not belongs to this user") ;
+
+        SecurityUserDetails userDetails = (SecurityUserDetails) securityUserDetailsService.loadUserByUsername(username);
+        if (!userDetails.isEnabled()) throw new DisabledException("User is disabled");
 
         // Rotation of refresh token
         String newJti = UUID.randomUUID().toString() ;
         User user =storedRefreshToken.getUser() ;
 
         storedRefreshToken.setRevoked(true);
-        storedRefreshToken.setExpiredAt(Instant.now());
+        storedRefreshToken.setExpiredAt(now);
         storedRefreshToken.setReplacedByJti(newJti);
 
         var newRefreshTokenDb = RefreshToken.builder()
                 .jti(newJti)
                 .user(user)
-                .createdAt(Instant.now())
-                .expiredAt(Instant.now().plusSeconds(jwtService.refreshTokenExpiration()))
+                .createdAt(now)
+                .expiredAt(now.plusSeconds(jwtService.refreshTokenExpiration()))
                 .revoked(false)
                 .build() ;
 
         refreshTokenRepository.save(newRefreshTokenDb);
 
         // Creation of new RefreshToken
-        SecurityUserDetails userDetails = (SecurityUserDetails) securityUserDetailsService.loadUserByUsername(username);
-
         String accessToken = jwtService.generateAccessToken(userDetails) ;
         String newRefreshToken = jwtService.generateRefreshToken(userDetails,newJti) ;
 
@@ -136,12 +143,13 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
     public void logout(HttpServletRequest request, HttpServletResponse response) {
 
         getRefreshTokenFromRequest(request).ifPresent(refreshToken -> {
             if(jwtService.isRefreshToken(refreshToken)){
                 String jti = jwtService.getJtiFromToken(refreshToken);
-                refreshTokenRepository.findByJti(jti).ifPresent(refreshTokenDb -> {
+                refreshTokenRepository.findByJtiForUpdate(jti).ifPresent(refreshTokenDb -> {
                     refreshTokenDb.setExpiredAt(Instant.now());
                     refreshTokenDb.setRevoked(true);
                     refreshTokenRepository.save(refreshTokenDb);

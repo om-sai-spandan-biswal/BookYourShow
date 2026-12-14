@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
+@Table(indexes = @Index(name = "idx_booking_expiration", columnList = "status, expiry_at, id"))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -45,4 +46,7 @@ public class Booking {
     private LocalDateTime createdAt;
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    @Column(nullable = false)
+    private LocalDateTime expiryAt;
 }

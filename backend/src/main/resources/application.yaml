@@ -3,3 +3,8 @@ spring:
     name: backend
   profiles:
     active: dev
+
+booking:
+  expiration:
+    enabled: true
+    check-interval: PT30S

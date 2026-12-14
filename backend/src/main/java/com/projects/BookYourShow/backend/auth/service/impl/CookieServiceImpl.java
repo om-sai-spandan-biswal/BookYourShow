@@ -38,7 +38,7 @@ public class CookieServiceImpl implements CookieService {
                 .secure(jwtCookieProperties.secure())
                 .httpOnly(jwtCookieProperties.httpOnly())
                 .sameSite(jwtCookieProperties.sameSite())
-                .maxAge(jwtProperties.refreshTokenLifetime())
+                .maxAge(0)
                 .domain(appProperties.domain())
                 .path("/") ;
 

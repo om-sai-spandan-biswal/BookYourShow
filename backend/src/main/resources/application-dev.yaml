@@ -30,7 +30,7 @@ security:
     same-site: lax
 
 app:
-  front-end-url: ${FRONTEND_URL}
+  front-end-url: ${FRONTEND_URL:http://localhost:5173}
   domain: ${DOMAIN}
 
 payment:
