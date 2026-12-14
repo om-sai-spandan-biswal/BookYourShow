@@ -50,10 +50,6 @@ public class BookingServiceImpl implements BookingService {
             throw new ConflictException("Duplicate show seat IDs are not allowed");
         }
 
-        boolean allUnique = seatIds.stream().distinct().count() == seatIds.size();
-
-        if(!allUnique) throw new ConflictException("Some duplicate IDs are founded");
-
         List<ShowSeat> showSeats = showSeatRepository.findAndLockAvailableShowSeats(seatIds);
         if (showSeats.size() != seatIds.size()) {
             throw new ConflictException("One or more seats do not exist or are not available");
